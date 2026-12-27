@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Arena Toshinden 2 gallery</title>
+<style>
+:root {
+  --shell: #c8c7cd; --raised: #dddce1; --groove: #9b99a4; --ink: #25232c; --soft: #514e5b; --card: #2b3f9e; --tv: #17161c;
+  font: 15px/1.4 "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif; color: var(--ink);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--shell); display: grid; grid-template: auto minmax(0, 1fr) / 13.5rem minmax(0, 1fr); }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 2rem; padding: .7rem 1rem; border-bottom: 2px solid var(--groove); }
+h1 { font-size: 1.25rem; font-weight: 700; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 1.6rem; line-height: 1.15; margin: 0 0 .3rem; letter-spacing: -.015em; }
+h3 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
+p { margin: 0 0 .7rem; color: var(--soft); max-width: 60ch; }
+a { color: var(--card); }
+button, select, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; border-radius: 6px; padding: .35rem .7rem; text-align: left; }
+button:hover { background: var(--raised); }
+[aria-current=true], [aria-current=true]:hover, [aria-pressed=true], [aria-pressed=true]:hover { background: var(--card); color: #fff; }
+:focus-visible { outline: 3px solid var(--card); outline-offset: 2px; }
+nav { display: flex; flex-wrap: wrap; gap: .2rem; }
+#list { overflow: auto; padding: .7rem .5rem; border-right: 2px solid var(--groove); }
+#list button, #moves button { display: block; width: 100%; }
+input[type=search], select { width: 100%; background: var(--raised); border: 1px solid var(--groove); border-radius: 6px; padding: .35rem .6rem; }
+main { min-width: 0; min-height: 0; overflow: auto; }
+#model { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 19rem; }
+#tv { position: relative; margin: 1rem; border-radius: 18px; overflow: hidden; background: var(--tv); min-height: 0; }
+#tv canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#status { position: absolute; inset: auto 1rem 1rem; margin: 0; color: #fff; }
+#side { overflow: auto; padding: 1rem 1rem 1rem 0; display: flex; flex-direction: column; min-height: 0; }
+#player { flex: 1; min-height: 20rem; display: flex; flex-direction: column; }
+#moves { overflow: auto; flex: 1 1 12rem; min-height: 10rem; margin-top: .5rem; }
+.row { display: flex; flex-wrap: wrap; gap: .3rem .9rem; align-items: center; margin: .45rem 0; }
+.row button { background: var(--raised); }
+.row button[aria-pressed=true] { background: var(--card); }
+label { display: inline-flex; gap: .4rem; align-items: center; }
+input[type=range] { flex: 1; min-width: 6rem; accent-color: var(--card); }
+input[type=checkbox] { accent-color: var(--card); width: 1rem; height: 1rem; }
+#page { padding: 1.2rem 1.4rem; }
+#images { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1.2rem; }
+figure { margin: 0; }
+figure a { display: block; background: repeating-conic-gradient(#8b8994 0 25%, #a3a1ab 0 50%) 0 / 16px 16px; }
+figure img { display: block; width: 100%; height: 12rem; object-fit: contain; }
+.sharp img { image-rendering: pixelated; }
+figcaption { padding-top: .3rem; overflow-wrap: anywhere; }
+figcaption small { display: block; color: var(--soft); }
+#pads { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .4rem; }
+#pads button { background: var(--raised); }
+#pads small { display: block; }
+.track { display: grid; grid-template-columns: 8rem minmax(12rem, 34rem); align-items: center; margin-bottom: .5rem; }
+audio { width: 100%; }
+video { width: min(100%, 60rem); border-radius: 18px; background: #000; }
+[hidden] { display: none !important; }
+@media (max-width: 860px) {
+  html, body { height: auto; }
+  body { display: block; }
+  #list { max-height: 12rem; border: 0; border-bottom: 2px solid var(--groove); }
+  #model { display: block; height: auto; }
+  #tv { height: 60vh; }
+  #side { padding: 0 1rem 1rem; }
+  #moves { flex: none; height: 20rem; }
+}
+</style>
+<header>
+  <h1>Battle Arena Toshinden 2</h1>
+  <nav id="nav" aria-label="Sections"></nav>
+  <label><input type="checkbox" id="smooth"> Smooth textures</label>
+</header>
+<aside id="list" aria-label="Items"></aside>
+<main>
+  <section id="model">
+    <div id="tv"><canvas id="view" tabindex="0" aria-label="3D view. Drag to turn, scroll to zoom, right-drag to move."></canvas><p id="status" role="status"></p></div>
+    <div id="side">
+      <h2 id="name"></h2>
+      <p id="info"></p>
+      <div id="costumes" class="row" role="group" aria-label="Costume"></div>
+      <div class="row"><button id="reset">Reset camera</button><a id="file" download>Download GLB</a></div>
+      <div id="player">
+        <div class="row"><button id="play">Pause</button><input type="range" id="time" min="0" step="1" aria-label="Frame"><span id="frame"></span></div>
+        <div class="row">
+          <label>Speed <select id="speed"><option value=".25">25%</option><option value=".5">50%</option><option value="1" selected>100%</option><option value="2">200%</option></select></label>
+          <label><input type="checkbox" id="repeat" checked> Repeat</label>
+          <label><input type="checkbox" id="travel" checked> Move across floor</label>
+          <label><input type="checkbox" id="voice" checked> Sound</label>
+        </div>
+        <input type="search" id="find" placeholder="Find a move" aria-label="Find a move">
+        <div id="moves"></div>
+      </div>
+    </div>
+  </section>
+  <section id="page" class="sharp" hidden></section>
+</main>
+<script src="three.js"></script>
+<script src="catalog.js"></script>
+<script src="gallery.js"></script>
+</html>

@@ -1,0 +1,94 @@
+# The disc's formats
+
+What the converter knows of the files of Battle Arena Toshinden 2 (PlayStation, USA, SLUS-00220), worked out from the data
+and from `SLUS_00.220` (loaded at 0x8014e800, after a header of 0x800 bytes). Everything is little-endian, offsets are in
+bytes, 4096 is a full turn, and y points down.
+
+`X` is a fighter's folder: EIJI, KAYIN, SOFIA, RUNGO, FO, MONDO, DUKE, ELLIS, GAIA, TRACY, CHAOS, URANU, PRINC (Master),
+VERMI, SHO, in the game's order.
+
+| File | Content |
+|---|---|
+| `X/X_P0.TMD`, `X_H0.TMD` | the body; hair, cloth and the like (not every fighter) |
+| `X/X_K0.TMD`, `X_K1.TMD` | the same as plain black shapes, for the shadow |
+| `X/X_P0.PXL`, `X_P1.PXL` | texture pages (TIM image blocks) |
+| `X/X_P0.CLT` | colours: one TIM palette block a costume, 4 in all |
+| `X/X.AN1` | skeletons, poses and moves (`anim.rs`) |
+| `X/E_X.TIM` | effect sprites |
+| `X/X_F.TMD`, `X_F0.TIM`, `X_F1.TIM`, `X_B.TIM` | the arena, its textures and backdrop; the ending's are `ENDING/ENDIN_*` |
+| `X/X_F.TSQ`, `.TVB`, `X_V.TSQ`, `.TVB` | sounds of the fight and of the victory (`audio.rs`) |
+| `TIM/*`, `TSQ/*`, `TVB/*` | menus and fonts; the menus' and the referee's sounds |
+| `TMD/PSEL.TMD`, `TIM/PSELS0.TIM` | the select screen's 15 busts, one after another, and their textures |
+| `MOVIE/OPAV00.STR` | the opening: 320x240 at 15 frames a second, XA stereo |
+| `MOVIE/ENDING0.XA`, `ENDING1.XA` | the endings' sound: 8 XA channels each; the 16th is the first again |
+
+Textures are found the console's way: every block is loaded where its header says, into 1024x512 pixels of video memory,
+and a primitive names its page and palette. Every bust names the first texture's place (page 512,0, colours 0,480).
+
+## `.AN1` (`anim.rs`)
+
+| Offset | Content |
+|---|---|
+| 0x00 | u32 the file's size |
+| 0x04 | u32 offset of the actions' scripts: a u32 each |
+| 0x08 to 0x18 | u32 offsets of five maps of i16 action numbers: moves, landings, commands, throws, thrown |
+| 0x1c | u32 offset of the rigs |
+| 0x20 | u8 the number of bones |
+
+**Rig**, 12 bytes: u32 offsets of the bones' parents (i16: -1 the scene, -2 the root, less: the opponent), of the objects'
+bones (i16, negative: none) and of the objects' positions on them (packed). A move may change rigs, to put a sword in the
+other hand.
+
+**Packed**: three signed 10-bit numbers from bit 0, times 4.
+
+**Pose**, 8 bytes a bone from bone 1: packed angles, then a packed position from its parent. The rotation is
+Ry(-y) * Rx(x) * Rz(z). Bones on the root give it their x and z.
+
+**Script**, 16-bit words, 30 ticks a second. With bit 15 it is a wait: 0x8000 until a tick, 0x8001 for some ticks, 0x8002 the
+same unless the pose is reached, 0x80ff the end. Else bits 0-9 are the operation and 10-15 a variant; those the clips need:
+
+| Operation | Effect |
+|---|---|
+| 0x00, 0x21 | blend to a pose in some ticks (0x21: with a speed and an acceleration) |
+| 0x01 | change rig |
+| 0x02, 0x36, 0x37 | jump, call, return |
+| 0x03 | go on as another action |
+| 0x05 to 0x20 | set, add, mask, clear and flip the five words of flags |
+| 0x1b | repeat |
+| 0x26 to 0x29 | blend some bones at a speed of their own |
+| 0x19, 0x3a, 0x3b, 0x3f to 0x42, 0x5b | walk, dash |
+| 0x1a, 0x3c, 0x3d, 0x43 to 0x45 | jump: gravity, speed, direction |
+| 0x31 to 0x35 | jump if a flag is set |
+| 0x46 | keep a bone in its place |
+| 0x49, 0x4b | turn |
+| 0x5c | play a sound of the `_F` bank |
+| 0x6a, 0x6b | show or hide an object |
+
+## Hair and cloth
+
+The executable's table at 0x8019a790 has two addresses a fighter: a list of bone numbers, and 24-byte records (i16 rotation
+x y z, 0; the point on the bone x y z, 0; the object's place x y z, 0). Bone numbers past the skeleton are earlier records:
+a chain. A record's rotation is from the first bone of the list. The game swings them (0x80167ff4).
+
+## Arenas
+
+`X_B.TIM` is a strip of 512x128 cut in two halves, one above the other. The game scrolls it 3584 pixels a turn: it repeats 7
+times. The table at 0x80151100 has 0x2c bytes an arena: colours (4 bytes each) of the sky above, a gradient, the strip's
+back, a gradient and the ground; then their heights in pixels (`arena.rs`).
+
+## Sounds (`audio.rs`)
+
+**`.TVB`**: 256 u32 offsets of samples (from 0x800), 256 u32 envelopes (the sound chip's ADSR), then ADPCM.
+
+**`.TSQ`**: a table of a u16 priority and a u16 offset for each sound, up to the first script. With priority 0 it is a tune: 24
+channels of the same table. A script runs at 60 ticks a second:
+
+| Byte | Effect |
+|---|---|
+| 0x00 to 0x7f | wait |
+| 0x80 to 0xdf | play a note: 12 an octave, from pitch 0x100 |
+| 0xe0, 0xe1, 0xe2 | volume; left and right; sample |
+| 0xe4, 0xe5 | pitch; play at a pitch |
+| 0xf0 | fade out |
+| 0xf8 | jump |
+| other from 0xf2 | end |
