@@ -31,13 +31,19 @@ and a primitive names its page and palette. Every bust names the first texture's
 |---|---|
 | 0x00 | u32 the file's size |
 | 0x04 | u32 offset of the actions' scripts: a u32 each |
-| 0x08 to 0x18 | u32 offsets of five maps of i16 action numbers: moves, landings, commands, throws, thrown |
+| 0x08 to 0x18 | u32 offsets of five maps of i16 action numbers: moves, landings, commands, thrown (by each fighter), held |
 | 0x1c | u32 offset of the rigs |
 | 0x20 | u8 the number of bones |
+| 0x26 | u8 the number of body spheres |
+| 0x28 | the spheres |
 
 **Rig**, 12 bytes: u32 offsets of the bones' parents (i16: -1 the scene, -2 the root, less: the opponent), of the objects'
 bones (i16, negative: none) and of the objects' positions on them (packed). A move may change rigs, to put a sword in the
 other hand.
+
+**Spheres**, 4 bytes: u8 kind, i8 place (above 0 a bone; -1 the first object, -2 the second), i16 radius. Four lists: the
+body's (kind 1), which keep the fighters apart; 4 bytes with the counts of the next two (u8 at 0 and 2); the upper (2) and the
+lower body (3), which are hit; and those that hit (4), which have no count. One on a hidden object is off.
 
 **Packed**: three signed 10-bit numbers from bit 0, times 4.
 
@@ -61,8 +67,50 @@ same unless the pose is reached, 0x80ff the end. Else bits 0-9 are the operation
 | 0x31 to 0x35 | jump if a flag is set |
 | 0x46 | keep a bone in its place |
 | 0x49, 0x4b | turn |
+| 0x4e to 0x50, 0x5f | name the spheres that hit from now on: 2, 6, 10 or 14 bytes, 0xfe or 0xff the end. From 0x80 on it is sphere 0xfd - byte, and also hits an opponent who is down |
+| 0x57, 0x58 | the angle and the damage of the hits: a place in the fighter's table |
 | 0x5c | play a sound of the `_F` bank |
+| 0x60 | take damage from a throw: a place in the table at 0x801b3b18 |
 | 0x6a, 0x6b | show or hide an object |
+
+## Hits
+
+The spheres named hit once between them (0x801764b4; a hit empties the list), until the script names spheres again, or none, or another
+action starts. The
+damage (0x801759b4) is a byte of the fighter's table (addresses at 0x801b3b2c) * k / 128: k is 128, 192 from behind, 144 for an
+opponent in a state not decoded, and 8 more (192 at most) with the attacker's gauge full. Health is an i32 a fighter at
+0x8019a0b8.
+
+The fourth word of flags (operations 0x08, 0x0d, 0x12, 0x17 and 0x1f) says what a hit does:
+
+| Flag | Effect |
+|---|---|
+| 0x80 | a blocked hit gives the opponent an action of its own |
+| 0x200 | staggers from 20 of damage on, not 61 |
+| 0x800 | holds: the opponent goes on with an action of the last map |
+| 0x1000, 0x2000, 0x200000, 0x400000 | kinds of fall |
+| 0x8000 | a blocked hit still takes 1/128 of the health left, 1 at least |
+| 0x10000, 0x20000 | goes through a standing guard; through a crouching one |
+| 0x800000, 0x1000000 | never, always the reaction of a hit on the lower body |
+| 0x2000000, 0x4000000 | never, always staggers |
+| 0x8000000, 0x10000000 | always, never the reaction of a hit above 512 |
+| 0x80000000 | does not push |
+
+## Commands
+
+The slots of the commands' map (0x80161fec). The buttons are light weapon, heavy weapon, light kick, heavy kick:
+
+| Slot | Command |
+|---|---|
+| 0 to 7 | the four buttons, each near the opponent, then far |
+| 8 to 15 | the same, crouching |
+| 16 to 23 | the four buttons in the air, each in a jump straight up, then in one forward or back |
+| 24 to 27 | the four buttons in a dash |
+| 28, 30 | a weapon, a kick with the opponent behind; 32, 34 crouching |
+| 36, 37 | on an opponent who is down: with a light and with a heavy button |
+| 38, 39 | throw: 39 with the heavy kick |
+| 42 on | specials: 42 needs little health left, 43 a full gauge |
+| 74 on | the same in the air |
 
 ## Hair and cloth
 

@@ -10,12 +10,14 @@
 //! sounds/<bank>/<id>.wav     the sound banks, each script played once
 //! music/<name>.flac          the CD audio (track), the endings' (ending)
 //! movies/opening.avi, .flac  the opening's pictures (Motion-JPEG) and sound
+//! disc/<name>                the disc's own files as they are, the program among them, for a player that runs it
 //! ```
 //!
-//! The manifest's lists: `fighters` and `shadows` [{id, name, file, triangles, parts, costumes, textures, clips, failed}],
+//! The manifest's lists: `fighters` and `shadows` [{id, name, file, triangles, parts, costumes, textures, clips, failed}]
+//! (a fighter's `health`, and `commands`: the clip of each slot, docs/FORMATS.md),
 //! `arenas` and `select` [{id, name, file, texture, triangles, parts}] (an arena's `backdrop`), `images` [{file, name,
 //! group, size, palettes, source}], `sounds` [{bank, items [{file, id, seconds, tune}], ids}], `music` and `endings`
-//! [{file, name, seconds}], `movies` [{file, sound, name}]; a `file` is a path in the pack. A bank's `ids` gives the
+//! [{file, name, seconds}], `movies` [{file, sound, name}], `disc` [{file, name, size}] (`name`: its path on the disc); a `file` is a path in the pack. A bank's `ids` gives the
 //! item that plays a sound id, and a clip's `extras.sounds` in a fighter's glb names ids of the bank `<id>_f`. The
 //! fingerprint (FNV-1a 64 of every file's path and bytes, in the order of the conversion) names the conversion.
 
@@ -31,10 +33,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const KIND: &str = "toshinden2";
 /// The pack's layout and content version: raised when a pack made before has to be made again.
-pub const FORMAT: i64 = 1;
+pub const FORMAT: i64 = 2;
 /// The manifest's lists.
-pub const LISTS: [&str; 9] =
-    ["fighters", "shadows", "arenas", "select", "images", "sounds", "music", "endings", "movies"];
+pub const LISTS: [&str; 10] =
+    ["fighters", "shadows", "arenas", "select", "images", "sounds", "music", "endings", "movies", "disc"];
 
 /// The manifest of a finished pack of this game (of any format).
 pub fn manifest(fs: &dyn Vfs) -> Option<Value> {
@@ -98,6 +100,15 @@ pub fn convert(ctx: &Ctx, disc: &Disc) -> Result<Value> {
         jobs.push(Box::new(move |w| {
             let all = pictures::convert(files, w, name).with_context(|| name.to_string())?;
             all.into_iter().for_each(|p| w.add("images", p));
+            Ok(())
+        }));
+    }
+
+    for name in files.names() {
+        jobs.push(Box::new(move |w| {
+            let data = files.get(name)?;
+            let file = w.save(format!("disc/{name}"), data)?;
+            w.add("disc", json!({"file": file, "name": name, "size": data.len()}));
             Ok(())
         }));
     }

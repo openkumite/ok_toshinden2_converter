@@ -1,10 +1,10 @@
 //! A fighter: body, hair and cloth on its skeleton, every move as a clip, four costumes; and its shadow's shape.
 #![allow(clippy::indexing_slicing)] // bones and parts, checked where the rig is read; `Value` objects
-use crate::anim::{An1, Sim};
+use crate::anim::{An1, Sim, Sphere};
 use crate::bytes::{array, i16, word};
 use crate::disc::{Files, exe_offset};
 use crate::gltf::{self, Atlas, Glb, Skins};
-use crate::math::{Place, add, apply, euler, local, mul, position, quaternion};
+use crate::math::{Place, SCALE, add, apply, euler, local, mul, position, quaternion};
 use crate::{pack::Writer, tmd, vram::Vram};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -38,11 +38,15 @@ struct Extra {
     offset: [f64; 3],
 }
 
+fn byte(d: &[u8], o: usize) -> Result<usize> {
+    array::<1>(d, o).map(|[b]| b.into())
+}
+
 fn extras(exe: &[u8], fighter: usize, count: usize) -> Result<Vec<Extra>> {
     let ptr = |o: usize| Ok::<_, anyhow::Error>(exe_offset(word(exe, o)?));
     let table = exe_offset(0x8019_a790) + fighter * 8;
     let (bones, items) = (ptr(table)?, ptr(table + 4)?);
-    let bone = |i: usize| Ok::<_, anyhow::Error>(usize::from(array::<1>(exe, bones.wrapping_add(i))?[0]));
+    let bone = |i: usize| byte(exe, bones.wrapping_add(i));
     (0..count)
         .map(|i| {
             let h = |k: usize| i16(exe, items.wrapping_add(i * 24 + k * 2)).map(i32::from);
@@ -88,11 +92,11 @@ pub fn label(map: usize, slot: usize) -> &'static str {
         (2, 16..=23) => "Air attack",
         (2, 24..=27) => "Dash attack",
         (2, 28..=35) => "Back attack",
-        (2, 36..=39) => "Throw / ring",
+        (2, 36 | 37) => "Ground attack",
+        (2, 38 | 39) => "Throw",
         (2, 42..=73) => "Special",
         (2, 74..) => "Air special",
         (2, _) => "Attack",
-        (3, _) => "Throw",
         _ => "Thrown",
     }
 }
@@ -134,7 +138,7 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
         }
     }
 
-    let an = An1::new(files.get(&f(".AN1"))?, objs.len())?;
+    let an = An1::new(files.get(&f(".AN1"))?, idx, objs.len())?;
     let mut sim = Sim::new(&an)?;
     let &stand = an.map(0).first().context("no moves")?;
     let idle = sim.play(stand, 400)?;
@@ -204,19 +208,28 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
             names.entry(a).or_insert_with(|| label(m, slot).into());
         }
     }
+    let exe = files.exe()?;
+    let damages = exe_offset(word(exe, exe_offset(0x801b_3b2c) + idx * 4)?);
+    let mut clip_of: BTreeMap<usize, usize> = BTreeMap::new();
     let mut failed = vec![];
     let mut clips = vec![];
     for (&a, label) in &names {
         if shadow && a != stand {
             continue;
         }
-        let clip = match ready.clone().play(a, 400) {
+        let mut clip = match ready.clone().play(a, 400) {
             Ok(c) => c,
             Err(e) => {
                 failed.push(json!({"id": a, "label": label, "error": format!("{e:#}")}));
                 continue;
             }
         };
+        for attack in &mut clip.attacks {
+            attack.damage = byte(exe, damages.wrapping_add(attack.damage))?;
+        }
+        for (_, harm) in &mut clip.harm {
+            *harm = byte(exe, exe_offset(0x801b_3b18) + *harm)?;
+        }
         let mut tracks: Vec<(usize, gltf::Track)> = vec![];
         for b in 0..an.bones {
             tracks.push((
@@ -250,14 +263,28 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
         let before = g.animations.len();
         gltf::add_clip(&mut g, &title, &tracks, &clip);
         if g.animations.len() > before {
+            clip_of.insert(a, clips.len());
             clips.push(
                 json!({"name": title, "group": label, "frames": clip.frames.len(), "loop": clip.loop_start.is_some()}),
             );
         }
     }
     g.extras = json!({"source": f(body), "fps": 30});
+    if !shadow {
+        let on = |(on, radius): Sphere| match on {
+            1.. => json!([format!("bone_{on:02}"), f64::from(radius) * SCALE]),
+            _ => json!([format!("part_{:02}", -1 - i32::from(on)), f64::from(radius) * SCALE]),
+        };
+        let [body, upper, lower, attack] = an.spheres()?.map(|l| l.into_iter().map(on).collect::<Vec<_>>());
+        g.extras["spheres"] = json!({"body": body, "upper": upper, "lower": lower, "attack": attack});
+    }
     let triangles: usize = objs.iter().chain(&more).flatten().map(|p| p.v.len() - 2).sum();
     let file = w.save(format!("models/{}/{stem}.glb", if shadow { "shadows" } else { "fighters" }), &g.finish()?)?;
-    Ok(json!({"id": dir, "name": name, "file": file, "triangles": triangles, "parts": objs.len() + more.len(),
-        "costumes": sets.len(), "textures": textures, "clips": clips, "failed": failed}))
+    let mut info = json!({"id": dir, "name": name, "file": file, "triangles": triangles,
+        "parts": objs.len() + more.len(), "costumes": sets.len(), "textures": textures, "clips": clips, "failed": failed});
+    if !shadow {
+        info["health"] = word(exe, exe_offset(0x8019_a0b8) + idx * 4)?.into();
+        info["commands"] = an.map(2).iter().map(|a| json!(clip_of.get(a))).collect();
+    }
+    Ok(info)
 }

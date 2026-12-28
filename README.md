@@ -35,13 +35,19 @@ a `.zip` or `.7z`. The output folder is emptied first; one that holds anything b
 | `sounds/<bank>` | effects, voices and short tunes, WAV |
 | `music` | the CD audio and the endings' sound, FLAC |
 | `movies` | the opening: its pictures as Motion-JPEG AVI, its sound as FLAC |
+| `disc` | the disc's own files as they are, its program among them, for a player that runs the program |
 
-The USA disc gives 15 fighters with 3,424 clips, 16 arenas, 15 busts, 75 sheets, 619 sounds, 17 tracks, 15 endings and a
-movie. The fields are in [src/pack.rs](src/pack.rs), the disc's formats in [docs/FORMATS.md](docs/FORMATS.md).
+The USA disc gives 15 fighters with 3,424 clips, 16 arenas, 15 busts, 75 sheets, 619 sounds, 17 tracks, 15 endings, a
+movie and 276 files of its own. The fields are in [src/pack.rs](src/pack.rs), the disc's formats in [docs/FORMATS.md](docs/FORMATS.md).
 
 1 unit is 330 of the game's; clips run at 30 frames a second. A clip's `extras` hold `loopStart` (seconds, where it repeats
-from) and `sounds` (`[frame, id]`, ids of the bank `<id>_f`). A material's `extras.psxBlend` is the console's blending, as
-glTF only has one kind.
+from) and `sounds` (`[frame, id]`, ids of the bank `<id>_f`). An attack's also hold `attacks`: from frame `from` to the one
+before `to`, the `spheres` hit, once between them, for `damage`; with `ground` also an opponent who is down; with `same` it goes on
+from the attack before, whose spheres do not hit again. The spheres are in the scene's `extras.spheres`, as `[node, radius]`:
+`attack`, the `upper` and `lower` body that they hit, and `body`, which keeps fighters apart. A thrown fighter's clip has
+`harm` (`[frame, damage]`). A fighter's `health` and `commands` (the clip of each command) are in the manifest. `flags`,
+`angle` and the commands are explained in [docs/FORMATS.md](docs/FORMATS.md). A material's `extras.psxBlend` is the
+console's blending, as glTF only has one kind.
 
 The pack is the same bytes with any number of threads. Float maths beyond the basic operations goes through a pinned
 `libm`, so that it is the same on every platform too.
@@ -63,7 +69,8 @@ It writes through `ok_converter_common::io::Vfs`, starts no thread when `Ctx::jo
 
 ## Not done yet
 
-- Move data (damage, cancels, inputs), hit volumes, AI, cameras and rules: not decoded.
+- Projectiles, the times a fighter cannot be hit, cancels, the inputs of specials, AI, cameras and rules: not in the pack.
+- Clips are played without an opponent: what a move only does near one, or after a hit, is not in them.
 - Moves have no names in the files read so far: clips are numbered, and labelled by what the game uses their slot for.
 - Hair and cloth hang at their resting angle; in the game they swing.
 - Throws are the one fighter's half: parts held by the opponent stay where they were.
