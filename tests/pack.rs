@@ -6,9 +6,10 @@
 
 use ok_converter_common::disc::{Disc, Folder};
 use ok_converter_common::io::{Ctx, DiscFile, Entry, ReadSeek, Vfs};
+use ok_toshinden2_converter::anim::{An1, Sim};
 use ok_toshinden2_converter::{arena, audio, disc::EXE, disc::Files, fighter, pack, pictures, tmd};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -128,7 +129,7 @@ fn the_whole_disc() {
     let files = many.0.into_inner().unwrap();
     assert_eq!(one.0.into_inner().unwrap(), files);
     let list = |list: &str| m[list].as_array().unwrap();
-    assert_eq!(pack::LISTS.map(|l| list(l).len()), [15, 15, 16, 15, 75, 35, 17, 15, 1]);
+    assert_eq!(pack::LISTS.map(|l| list(l).len()), [15, 15, 16, 15, 75, 35, 17, 15, 1, 276]);
     let moves = |key: &str| list("fighters").iter().map(|f| f[key].as_array().unwrap().len()).sum::<usize>();
     assert_eq!((moves("clips"), moves("failed"), moves("textures")), (3424, 0, 60));
     let banks = || list("sounds").iter().flat_map(|b| b["items"].as_array().unwrap());
@@ -140,6 +141,28 @@ fn the_whole_disc() {
             assert!(files.contains_key(file.as_str().unwrap()), "{file} is not in the pack");
         }
     }
+}
+
+#[test]
+fn attacks_name_known_spheres() {
+    let Some(disc) = real() else { return };
+    let files = Files::open(&disc).unwrap();
+    let (mut attacking, mut windows) = (0, 0);
+    for (i, (dir, _)) in fighter::FIGHTERS.iter().enumerate() {
+        let parts = tmd::parse(files.get(&format!("{dir}/{dir}_P0.TMD")).unwrap()).unwrap().len();
+        let an = An1::new(files.get(&format!("{dir}/{dir}.AN1")).unwrap(), i, parts).unwrap();
+        let [_, _, _, hits] = an.spheres().unwrap();
+        for action in an.map(2).into_iter().collect::<BTreeSet<_>>() {
+            let clip = Sim::new(&an).unwrap().play(action, 400).unwrap();
+            attacking += usize::from(!clip.attacks.is_empty());
+            windows += clip.attacks.len();
+            for a in &clip.attacks {
+                assert!(a.from < a.to && a.to <= clip.frames.len(), "{dir} {action}: {a:?}");
+                assert!(a.spheres.iter().all(|&s| usize::from(s) < hits.len()), "{dir} {action}: {a:?}");
+            }
+        }
+    }
+    assert_eq!((attacking, windows), (668, 1267));
 }
 
 /// Cuts data short or changes some of its bytes.

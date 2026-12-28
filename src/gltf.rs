@@ -1,6 +1,6 @@
 //! Minimal GLB writer plus the TMD -> mesh + texture atlas step.
 #![allow(clippy::indexing_slicing)] // the arrays this module makes, and `Value` objects
-use crate::anim::Clip;
+use crate::anim::{Attack, Clip};
 use crate::math::position;
 use crate::{
     tmd::Prim,
@@ -434,6 +434,16 @@ pub fn add_clip(g: &mut Glb, name: &str, tracks: &[(usize, Track)], clip: &Clip)
     }
     g.view(&data, None);
     g.accessors.extend(acc);
-    g.animations.push(json!({"name": name, "samplers": samplers, "channels": channels,
-        "extras": {"loopStart": clip.loop_start.map(|t| t as f64 / 30.), "sounds": clip.sounds}}));
+    let mut extras = json!({"loopStart": clip.loop_start.map(|t| t as f64 / 30.), "sounds": clip.sounds});
+    if !clip.attacks.is_empty() {
+        let attack = |a: &Attack| {
+            json!({"from": a.from, "to": a.to, "spheres": a.spheres, "ground": a.ground, "same": a.same,
+                "damage": a.damage, "angle": a.angle, "flags": a.flags})
+        };
+        extras["attacks"] = clip.attacks.iter().map(attack).collect();
+    }
+    if !clip.harm.is_empty() {
+        extras["harm"] = json!(clip.harm);
+    }
+    g.animations.push(json!({"name": name, "samplers": samplers, "channels": channels, "extras": extras}));
 }

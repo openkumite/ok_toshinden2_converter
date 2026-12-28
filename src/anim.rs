@@ -14,9 +14,14 @@ fn wrap(a: i32) -> i32 {
 pub struct An1<'a> {
     d: &'a [u8],
     h: [usize; 8],
+    /// The fighter's place in the game's order: some operations have exceptions for one.
+    fighter: usize,
     pub bones: usize,
     pub objects: usize,
 }
+
+/// A sphere that hits or is hit: a bone (above 0) or an object (-1 the first, and so on), and its radius.
+pub type Sphere = (i8, i16);
 
 #[derive(Clone)]
 pub struct Rig {
@@ -30,14 +35,40 @@ fn unpack(w: u32) -> [i32; 3] {
 }
 
 impl<'a> An1<'a> {
-    pub fn new(d: &'a [u8], objects: usize) -> Result<An1<'a>> {
+    pub fn new(d: &'a [u8], fighter: usize, objects: usize) -> Result<An1<'a>> {
         let mut h = [0; 8];
         for (i, h) in h.iter_mut().enumerate() {
             *h = bytes::word(d, i * 4)?;
         }
         let [bones] = bytes::array(d, 0x20)?;
         ensure!(bones > 0, "a fighter without bones");
-        Ok(An1 { d, h, bones: bones.into(), objects })
+        Ok(An1 { d, h, fighter, bones: bones.into(), objects })
+    }
+    /// The fighter's spheres: those that keep fighters apart, those that are hit on the upper and on the lower body,
+    /// and those that hit.
+    pub fn spheres(&self) -> Result<[Vec<Sphere>; 4]> {
+        let count = |o: usize| Ok::<_, anyhow::Error>(usize::from(bytes::array::<1>(self.d, o)?[0]));
+        let list = |o: usize, n: usize| -> Result<Vec<Sphere>> {
+            let sphere = |i: usize| {
+                let [_, on, lo, hi] = bytes::array(self.d, o + i * 4)?;
+                let on = on as i8;
+                let (known, place) = (if on > 0 { self.bones } else { self.objects + 1 }, on.unsigned_abs());
+                ensure!(on != 0 && usize::from(place) < known, "a sphere on a missing part ({on})");
+                Ok((on, i16::from_le_bytes([lo, hi])))
+            };
+            (0..n).map(sphere).collect()
+        };
+        let upper = 0x28 + count(0x26)? * 4;
+        let lower = upper + 4 + count(upper)? * 4;
+        let hits = lower + count(upper + 2)? * 4;
+        // the last list has no count: its entries are of kind 4
+        let n = (0..).take_while(|i| count(hits + i * 4).is_ok_and(|kind| kind == 4)).count();
+        Ok([
+            list(0x28, count(0x26)?)?,
+            list(upper + 4, count(upper)?)?,
+            list(lower, count(upper + 2)?)?,
+            list(hits, n)?,
+        ])
     }
     fn s16(&self, o: usize) -> Result<i32> {
         Ok(bytes::i16(self.d, o)?.into())
@@ -59,7 +90,7 @@ impl<'a> An1<'a> {
         );
         Ok(r)
     }
-    /// The five action maps: moves, landings, commands, throws, thrown.
+    /// The five action maps: moves, landings, commands, thrown (by each fighter), held.
     pub fn map(&self, i: usize) -> Vec<usize> {
         let start = self.h[i + 2];
         let end = self.h[1..8].iter().copied().filter(|&e| e > start).min().unwrap_or(self.d.len());
@@ -85,6 +116,28 @@ pub struct Clip {
     pub loop_start: Option<usize>,
     /// (tick, sound id in the fighter's _F bank)
     pub sounds: Vec<(usize, i32)>,
+    pub attacks: Vec<Attack>,
+    /// (tick, damage this fighter takes from the throw)
+    pub harm: Vec<(usize, usize)>,
+}
+
+/// Ticks during which some of the fighter's spheres hit, once between them. A damage is a place in the game's tables until
+/// `fighter.rs` looks it up.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Attack {
+    pub from: usize,
+    /// the tick after the last
+    pub to: usize,
+    /// their places in the list of those that hit
+    pub spheres: Vec<u8>,
+    /// they also hit an opponent who is down
+    pub ground: bool,
+    /// the attack before goes on: a sphere that has hit does not hit again
+    pub same: bool,
+    pub damage: usize,
+    /// where the push comes from, relative to the fighter's heading
+    pub angle: i32,
+    pub flags: u32,
 }
 
 #[derive(Clone, Default)]
@@ -121,6 +174,13 @@ pub struct Sim<'a> {
     f2e: u32,
     next: [i32; 4],
     land: (i32, i32),
+    // attacking
+    spheres: Vec<u8>,
+    ground: bool,
+    /// the spheres were just named: each may hit again
+    armed: bool,
+    damage: usize,
+    angle: i32,
     // blending
     pose: usize,
     last_pose: usize,
@@ -174,6 +234,11 @@ impl<'a> Sim<'a> {
             f2e: 0,
             next: [0; 4],
             land: (0, 0),
+            spheres: vec![],
+            ground: false,
+            armed: false,
+            damage: 0,
+            angle: 0,
             pose: 0,
             last_pose: 0,
             same_pose: false,
@@ -222,6 +287,7 @@ impl<'a> Sim<'a> {
         self.f20 &= 0xfffe7fd7;
         self.walk.1 = 0;
         self.anchor = None;
+        self.spheres.clear();
         self.hidden.fill(false);
         Ok(())
     }
@@ -302,7 +368,7 @@ impl<'a> Sim<'a> {
         }
     }
 
-    fn script(&mut self, now: usize, sounds: &mut Vec<(usize, i32)>) -> Result<Step> {
+    fn script(&mut self, now: usize, clip: &mut Clip) -> Result<Step> {
         let a = self.a;
         self.same_pose = false;
         self.last_pose = self.pose;
@@ -487,7 +553,12 @@ impl<'a> Sim<'a> {
                 0x40 => self.dash.0 = s(0)?,
                 0x41 => self.dash.1 = s(0)?,
                 0x42 => *(if var == 0 { &mut self.dash.2 } else { &mut self.dash.3 }) = s(0)? << 7,
-                0x5b => self.dash = (s(0)?, 0, s(1)? << 7, 0),
+                0x5b => {
+                    self.dash = (s(0)?, 0, s(1)? << 7, 0);
+                    if (a.fighter, self.action) == (4, 0xbf) {
+                        self.damage = 0x25;
+                    }
+                }
                 0x43 => self.air = (s(0)?, s(1)?),
                 0x44 => self.air.0 = s(0)?,
                 0x45 => self.air.1 = s(0)?,
@@ -505,7 +576,17 @@ impl<'a> Sim<'a> {
                     }
                 }
                 0x4c => self.count = 0,
-                0x5c => sounds.push((now, s(0)?)),
+                0x4e..=0x50 | 0x5f => {
+                    let list = bytes::at(a.d, p, len * 2)?.iter().take_while(|&&b| b < 0xfe);
+                    self.ground = list.clone().any(|&b| b >= 0x80);
+                    self.spheres = list.map(|&b| if b < 0x80 { b } else { 0xfd - b }).collect();
+                    self.armed = true;
+                }
+                0x57 => self.angle = s(0)?,
+                0x58 => self.damage = (s(0)? & 0xffff) as usize,
+                0x5c => clip.sounds.push((now, s(0)?)),
+                0x5d if matches!((a.fighter, self.action), (0 | 1 | 7, 0xb6 | 0xb7)) => self.damage = 0x1e,
+                0x60 => clip.harm.push((now, (s(0)? & 0xffff) as usize)),
                 0x6a | 0x6b => {
                     let o = (s(0)? - 1).max(0) as usize;
                     if let Some(h) = self.hidden.get_mut(o) {
@@ -517,6 +598,24 @@ impl<'a> Sim<'a> {
             self.pc = to.unwrap_or(p + len * 2);
         }
         bail!("action {} never yields", self.action)
+    }
+
+    /// Notes the spheres that hit on this tick.
+    fn strike(&mut self, now: usize, attacks: &mut Vec<Attack>) {
+        let armed = std::mem::take(&mut self.armed);
+        if self.spheres.is_empty() {
+            return;
+        }
+        let (damage, angle, flags) = (self.damage, self.angle, self.f28);
+        let before = attacks.last_mut().filter(|a| !armed && a.to == now);
+        let same = before.is_some();
+        match before {
+            Some(a) if (a.damage, a.angle, a.flags) == (damage, angle, flags) => a.to += 1,
+            _ => {
+                let (spheres, ground) = (self.spheres.clone(), self.ground);
+                attacks.push(Attack { from: now, to: now + 1, spheres, ground, same, damage, angle, flags });
+            }
+        }
     }
 
     fn anchor_at(&self, id: i32) -> Option<V3> {
@@ -713,8 +812,9 @@ impl<'a> Sim<'a> {
         self.seen.clear();
         (self.f1c, self.f20, self.f24, self.f28, self.f2e) = (0, 0, 0, 0, 0);
         (self.vy, self.gravity, self.land, self.air) = (0, 0, (0, 0), (0, 0));
+        (self.damage, self.angle, self.armed) = (0, 0, false);
         self.enter(action)?;
-        let mut c = Clip { frames: vec![], loop_start: None, sounds: vec![] };
+        let mut c = Clip { frames: vec![], loop_start: None, sounds: vec![], attacks: vec![], harm: vec![] };
         let mut ended = false;
         while c.frames.len() < max {
             let now = c.frames.len();
@@ -729,7 +829,7 @@ impl<'a> Sim<'a> {
             let waited =
                 self.blend == 0 && self.pc >= 4 && self.a.s16(self.pc - 4)? & 0xffff == 0x8002 && self.tick > 0;
             if !ended && (self.tick == self.until || waited) {
-                match self.script(now, &mut c.sounds)? {
+                match self.script(now, &mut c)? {
                     Step::Wait => {}
                     Step::End => ended = true,
                     Step::Loop(t) if now > t => {
@@ -739,6 +839,7 @@ impl<'a> Sim<'a> {
                     Step::Loop(_) => {}
                 }
             }
+            self.strike(now, &mut c.attacks);
             self.blend_pose()?;
             self.root_motion();
             let mut f = self.pose_world();
@@ -770,4 +871,58 @@ impl<'a> Sim<'a> {
 fn packed_angles() {
     assert_eq!(unpack(0x3ff | 1 << 10 | 0x200 << 20), [-4, 4, -2048]);
     assert_eq!(wrap(0x900), 0x900 - 0x1000);
+}
+
+/// A fighter of one bone and one part, and a script that attacks twice.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn attacks_of_a_script() {
+    let mut d = vec![0u8; 0x28];
+    d[0x20] = 1;
+    d[0x26] = 1;
+    // a sphere of each kind on the part, two that hit
+    d.extend([1, 0xff, 5, 0, 1, 0, 1, 0, 2, 0xff, 6, 0, 3, 0xff, 7, 0, 4, 0xff, 8, 0, 4, 0xff, 9, 1, 0, 0, 0, 0]);
+    let words = |d: &mut Vec<u8>, w: &[u16]| {
+        let at = d.len() as u32;
+        d.extend(w.iter().flat_map(|w| w.to_le_bytes()));
+        at.to_le_bytes()
+    };
+    let script = [
+        [0x58, 7, 0x4e, 0xff00].as_slice(), // damage 7, sphere 0
+        &[0x8001, 2, 8, 0, 0, 1],           // two ticks, then flags 0x10000: the same attack
+        &[0x8001, 1, 0x4e, 0xfffc],         // a tick, then sphere 1, on the ground too
+        &[0x8001, 1, 0x4e, 0xffff, 0x60, 3, 0x80ff, 0],
+    ];
+    let start = words(&mut d, &script.concat());
+    let actions = words(&mut d, &[u16::from_le_bytes([start[0], start[1]]), 0]);
+    let map = words(&mut d, &[0, 0]);
+    let (parent, zero) = (words(&mut d, &[0xffff, 0]), words(&mut d, &[0, 0]));
+    let rig = words(&mut d, &[]);
+    d.extend([parent, zero, zero].concat());
+    d[4..8].copy_from_slice(&actions);
+    for i in 2..7 {
+        d[i * 4..i * 4 + 4].copy_from_slice(&map);
+    }
+    d[0x1c..0x20].copy_from_slice(&rig);
+
+    let a = An1::new(&d, 0, 1).unwrap();
+    assert_eq!(a.spheres().unwrap(), [vec![(-1, 5)], vec![(-1, 6)], vec![(-1, 7)], vec![(-1, 8), (-1, 265)]]);
+    let clip = Sim::new(&a).unwrap().play(0, 20).unwrap();
+    let attack = |from, to, sphere, ground, same, flags| Attack {
+        from,
+        to,
+        spheres: vec![sphere],
+        ground,
+        same,
+        damage: 7,
+        angle: 0,
+        flags,
+    };
+    let expected = [
+        attack(0, 2, 0, false, false, 0),
+        attack(2, 3, 0, false, true, 0x10000),
+        attack(3, 4, 1, true, false, 0x10000),
+    ];
+    assert_eq!(clip.attacks, expected);
+    assert_eq!(clip.harm, [(4, 3)]);
 }
