@@ -1,6 +1,6 @@
 //! A fighter: body, hair and cloth on its skeleton, every move as a clip, four costumes; and its shadow's shape.
 #![allow(clippy::indexing_slicing)] // bones and parts, checked where the rig is read; `Value` objects
-use crate::anim::{An1, Frame, Sim, Sphere};
+use crate::anim::{An1, Clip, Frame, Sim, Sphere};
 use crate::bytes::{array, i16, word};
 use crate::disc::{Files, exe_offset};
 use crate::gltf::{self, Atlas, Glb, Skins};
@@ -156,6 +156,16 @@ fn sprite_strip(exe: &[u8], o: usize, vram: &Vram) -> Result<(Vec<u8>, bool)> {
     Ok((vram::png(wide * 8, high, &px)?, byte(exe, o)? != 0))
 }
 
+/// The motion of an attack that hits, and the frame from which it is not the one that misses.
+fn after_hit(mut sim: Sim, action: usize, missed: &Clip) -> Option<(Clip, usize)> {
+    sim.hits = true;
+    let hit = sim.play(action, 400).ok()?;
+    let other = missed.frames.iter().zip(&hit.frames).position(|(a, b)| a.bone != b.bone);
+    let shorter = missed.frames.len().min(hit.frames.len());
+    let frame = other.or((missed.frames.len() != hit.frames.len()).then_some(shorter))?;
+    Some((hit, frame))
+}
+
 /// The throw of each fighter, for those thrown.
 pub fn throws(files: &Files) -> Result<Vec<Vec<Frame>>> {
     let throw = |(idx, &(dir, _)): (usize, &(&str, &str))| {
@@ -282,6 +292,7 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, throws: &[Vec<Frame>],
     let damages = exe_offset(word(exe, exe_offset(0x801b_3b2c) + idx * 4)?);
     let mut clip_of: BTreeMap<usize, usize> = BTreeMap::new();
     let mut failed = vec![];
+    let commands = an.map(2);
     let mut launched = 0;
     let mut clips = vec![];
     for (&a, label) in &names {
@@ -289,57 +300,64 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, throws: &[Vec<Frame>],
             continue;
         }
         let thrower = an.map(3).iter().position(|&t| t == a).and_then(|n| throws.get(n)).map_or(&[][..], Vec::as_slice);
-        let mut clip = match ready.clone().play_thrown(a, 400, thrower) {
+        let plain = match ready.clone().play_thrown(a, 400, thrower) {
             Ok(c) => c,
             Err(e) => {
                 failed.push(json!({"id": a, "label": label, "error": format!("{e:#}")}));
                 continue;
             }
         };
-        for attack in &mut clip.attacks {
-            attack.damage = byte(exe, damages.wrapping_add(attack.damage))?;
-        }
-        launched = clip.shots.iter().fold(launched, |n, s| n.max(s.2.max(-1) + 1));
-        for (_, harm) in &mut clip.harm {
-            *harm = byte(exe, exe_offset(0x801b_3b18) + *harm)?;
-        }
-        let mut tracks: Vec<(usize, gltf::Track)> = vec![];
-        for b in 0..an.bones {
-            tracks.push((
-                b,
-                clip.frames
-                    .iter()
-                    .map(|f| {
-                        let (r, t) = within(f.bone[b], parent[b].map(|p| f.bone[p]));
-                        (position(t), quaternion(&r), true)
-                    })
-                    .collect(),
-            ));
-        }
-        for i in 0..objs.len() {
-            let mut last = ([0.; 3], [0., 0., 0., 1.]);
-            tracks.push((
-                an.bones + i,
-                clip.frames
-                    .iter()
-                    .map(|f| {
-                        if let Some(w) = f.object[i] {
-                            let (r, t) = local(w, f.bone[home[i]]);
-                            last = (position(t), quaternion(&r));
-                        }
-                        (last.0, last.1, f.object[i].is_some())
-                    })
-                    .collect(),
-            ));
-        }
+        // some moves go on in another way once they hit
+        let hit = commands.contains(&a).then(|| after_hit(ready.clone(), a, &plain)).flatten();
         let title = format!("{a:03} {label}");
-        let before = g.animations.len();
-        gltf::add_clip(&mut g, &title, &tracks, &clip);
-        if g.animations.len() > before {
-            clip_of.insert(a, clips.len());
-            clips.push(
-                json!({"name": title, "group": label, "frames": clip.frames.len(), "loop": clip.loop_start.is_some()}),
-            );
+        let follows = hit.map(|(clip, frame)| (format!("{title}, after a hit"), clip, Some(frame)));
+        for (title, mut clip, follows) in std::iter::once((title, plain, None)).chain(follows) {
+            for attack in &mut clip.attacks {
+                attack.damage = byte(exe, damages.wrapping_add(attack.damage))?;
+            }
+            launched = clip.shots.iter().fold(launched, |n, s| n.max(s.2.max(-1) + 1));
+            for (_, harm) in &mut clip.harm {
+                *harm = byte(exe, exe_offset(0x801b_3b18) + *harm)?;
+            }
+            let mut tracks: Vec<(usize, gltf::Track)> = vec![];
+            for b in 0..an.bones {
+                tracks.push((
+                    b,
+                    clip.frames
+                        .iter()
+                        .map(|f| {
+                            let (r, t) = within(f.bone[b], parent[b].map(|p| f.bone[p]));
+                            (position(t), quaternion(&r), true)
+                        })
+                        .collect(),
+                ));
+            }
+            for i in 0..objs.len() {
+                let mut last = ([0.; 3], [0., 0., 0., 1.]);
+                tracks.push((
+                    an.bones + i,
+                    clip.frames
+                        .iter()
+                        .map(|f| {
+                            if let Some(w) = f.object[i] {
+                                let (r, t) = local(w, f.bone[home[i]]);
+                                last = (position(t), quaternion(&r));
+                            }
+                            (last.0, last.1, f.object[i].is_some())
+                        })
+                        .collect(),
+                ));
+            }
+            let before = g.animations.len();
+            gltf::add_clip(&mut g, &title, &tracks, &clip);
+            if g.animations.len() > before {
+                let mut entry = json!({"name": title, "group": label, "frames": clip.frames.len(), "loop": clip.loop_start.is_some()});
+                match follows {
+                    Some(frame) => entry["follows"] = json!([clip_of.get(&a), frame]),
+                    None => _ = clip_of.insert(a, clips.len()),
+                }
+                clips.push(entry);
+            }
         }
     }
     g.extras = json!({"source": f(body), "fps": 30});

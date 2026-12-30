@@ -37,7 +37,7 @@ a `.zip` or `.7z`. The output folder is emptied first; one that holds anything b
 | `movies` | the opening: its pictures as Motion-JPEG AVI, its sound as FLAC |
 | `disc` | the disc's own files as they are, its program among them, for a player that runs the program |
 
-The USA disc gives 15 fighters with 3,424 clips, 16 arenas, 15 busts, 75 sheets, 619 sounds, 17 tracks, 15 endings, a
+The USA disc gives 15 fighters with 3,447 clips, 16 arenas, 15 busts, 75 sheets, 619 sounds, 17 tracks, 15 endings, a
 movie and 276 files of its own. The fields are in [src/pack.rs](src/pack.rs), the disc's formats in [docs/FORMATS.md](docs/FORMATS.md).
 
 1 unit is 330 of the game's; clips run at 30 frames a second. A clip's `extras` hold `loopStart` (seconds, where it repeats
@@ -45,7 +45,8 @@ from) and `sounds` (`[frame, id]`, ids of the bank `<id>_f`). An attack's also h
 before `to`, the `spheres` hit, once between them, for `damage`; with `ground` also an opponent who is down; with `same` it goes on
 from the attack before, whose spheres do not hit again. The spheres are in the scene's `extras.spheres`, as `[node, radius]`:
 `attack`, the `upper` and `lower` body that they hit, and `body`, which keeps fighters apart. A thrown fighter's clip has
-`harm` (`[frame, damage]`) and moves as seen from its thrower's root: play both from one place. A fighter's `health` and `commands` (the clip of each command) are in the manifest. `flags`,
+`harm` (`[frame, damage]`) and moves as seen from its thrower's root: play both from one place. A fighter's `health` and `commands` (the clip of each command) are in the manifest. A move that goes on
+in another way once it hits has a second clip, whose entry `follows` `[clip, frame]`: that clip, from that frame on. `flags`,
 `angle` and the commands are explained in [docs/FORMATS.md](docs/FORMATS.md). A material's `extras.psxBlend` is the
 console's blending, as glTF only has one kind.
 
@@ -70,7 +71,7 @@ It writes through `ok_converter_common::io::Vfs`, starts no thread when `Ctx::jo
 ## Not done yet
 
 - The times a fighter cannot be hit, cancels, the inputs of specials, AI, cameras and rules: not in the pack.
-- Clips are played without an opponent: what a move only does near one, or after a hit, is not in them.
+- Clips are played without an opponent: what a move only does near one, or when it is blocked, is not in them.
 - Moves have no names in the files read so far: clips are numbered, and labelled by what the game uses their slot for.
 - Hair and cloth hang at their resting angle; in the game they swing.
 - Arenas do not move, and the effects of special moves are only pictures.

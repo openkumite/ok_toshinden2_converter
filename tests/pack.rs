@@ -131,7 +131,7 @@ fn the_whole_disc() {
     let list = |list: &str| m[list].as_array().unwrap();
     assert_eq!(pack::LISTS.map(|l| list(l).len()), [15, 15, 16, 15, 75, 35, 17, 15, 1, 276]);
     let moves = |key: &str| list("fighters").iter().map(|f| f[key].as_array().unwrap().len()).sum::<usize>();
-    assert_eq!((moves("clips"), moves("failed"), moves("textures")), (3424, 0, 60));
+    assert_eq!((moves("clips"), moves("failed"), moves("textures")), (3447, 0, 60));
     let banks = || list("sounds").iter().flat_map(|b| b["items"].as_array().unwrap());
     assert_eq!(banks().count(), 619);
     let named = pack::LISTS.iter().filter(|l| **l != "sounds").flat_map(|l| list(l)).chain(banks());

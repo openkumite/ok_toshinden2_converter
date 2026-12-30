@@ -163,6 +163,8 @@ pub struct Sim<'a> {
     /// the thrower's motion while this fighter is thrown, and the tick
     thrower: &'a [Frame],
     now: usize,
+    /// each attack meets the opponent, unguarded, as it begins
+    pub hits: bool,
     /// stand, tired stand, crouch
     neutral: Vec<usize>,
     // script
@@ -227,6 +229,7 @@ impl<'a> Sim<'a> {
             world: None,
             thrower: &[],
             now: 0,
+            hits: false,
             neutral: [0, 1, 7].iter().filter_map(|&i| a.map(0).get(i).copied()).collect(),
             pc: 0,
             action: 0,
@@ -623,6 +626,9 @@ impl<'a> Sim<'a> {
         let armed = std::mem::take(&mut self.armed);
         if self.spheres.is_empty() {
             return;
+        }
+        if armed && self.hits {
+            self.f20 |= 0xc;
         }
         let (damage, angle, flags) = (self.damage, self.angle, self.f28);
         let before = attacks.last_mut().filter(|a| !armed && a.to == now);
