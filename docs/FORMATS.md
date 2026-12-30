@@ -68,7 +68,7 @@ same unless the pose is reached, 0x80ff the end. Else bits 0-9 are the operation
 | 0x19, 0x3a, 0x3b, 0x3f to 0x42, 0x5b | walk, dash |
 | 0x1a, 0x3c, 0x3d, 0x43 to 0x45 | jump: gravity, speed, direction |
 | 0x31 to 0x35 | jump if a flag is set ; in the third word (0x33) bits 0xc say that the attack hit, 0x30 that it was blocked |
-| 0x46 | keep a bone in its place |
+| 0x46 | keep a bone in its place, as blends to a pose go; walks and dashes still move it |
 | 0x49, 0x4b | turn |
 | 0x4e to 0x50, 0x5f | name the spheres that hit from now on: 2, 6, 10 or 14 bytes, 0xfe or 0xff the end. From 0x80 on it is sphere 0xfd - byte, and also hits an opponent who is down |
 | 0x57, 0x58 | the angle and the damage of the hits: a place in the fighter's table |

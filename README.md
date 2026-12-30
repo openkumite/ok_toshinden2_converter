@@ -71,6 +71,7 @@ It writes through `ok_converter_common::io::Vfs`, starts no thread when `Ctx::jo
 ## Not done yet
 
 - The times a fighter cannot be hit, cancels, the inputs of specials, AI, cameras and rules: not in the pack.
+- Moves in the air begin 2 m up in their clips, as at the top of a jump.
 - Clips are played without an opponent: what a move only does near one, or when it is blocked, is not in them.
 - Moves have no names in the files read so far: clips are numbered, and labelled by what the game uses their slot for.
 - Hair and cloth hang at their resting angle; in the game they swing.

@@ -156,6 +156,9 @@ fn sprite_strip(exe: &[u8], o: usize, vram: &Vram) -> Result<(Vec<u8>, bool)> {
     Ok((vram::png(wide * 8, high, &px)?, byte(exe, o)? != 0))
 }
 
+/// From this command slot on.
+const AIR_MOVES: usize = 74;
+
 /// The motion of an attack that hits, and the frame from which it is not the one that misses.
 fn after_hit(mut sim: Sim, action: usize, missed: &Clip) -> Option<(Clip, usize)> {
     sim.hits = true;
@@ -300,7 +303,12 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, throws: &[Vec<Frame>],
             continue;
         }
         let thrower = an.map(3).iter().position(|&t| t == a).and_then(|n| throws.get(n)).map_or(&[][..], Vec::as_slice);
-        let plain = match ready.clone().play_thrown(a, 400, thrower) {
+        let mut sim = ready.clone();
+        // the moves of who jumps begin as high as a jump goes and end on the floor
+        if commands.iter().skip(AIR_MOVES).any(|c| *c == a) && commands.iter().take(AIR_MOVES).all(|c| *c != a) {
+            sim.height = 2. / SCALE;
+        }
+        let plain = match sim.clone().play_thrown(a, 400, thrower) {
             Ok(c) => c,
             Err(e) => {
                 failed.push(json!({"id": a, "label": label, "error": format!("{e:#}")}));
@@ -308,7 +316,7 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, throws: &[Vec<Frame>],
             }
         };
         // some moves go on in another way once they hit
-        let hit = commands.contains(&a).then(|| after_hit(ready.clone(), a, &plain)).flatten();
+        let hit = commands.contains(&a).then(|| after_hit(sim.clone(), a, &plain)).flatten();
         let title = format!("{a:03} {label}");
         let follows = hit.map(|(clip, frame)| (format!("{title}, after a hit"), clip, Some(frame)));
         for (title, mut clip, follows) in std::iter::once((title, plain, None)).chain(follows) {

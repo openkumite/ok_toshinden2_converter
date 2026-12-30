@@ -165,6 +165,8 @@ pub struct Sim<'a> {
     now: usize,
     /// each attack meets the opponent, unguarded, as it begins
     pub hits: bool,
+    /// how high it begins, in the disc's units
+    pub height: f64,
     /// stand, tired stand, crouch
     neutral: Vec<usize>,
     // script
@@ -230,6 +232,7 @@ impl<'a> Sim<'a> {
             thrower: &[],
             now: 0,
             hits: false,
+            height: 0.,
             neutral: [0, 1, 7].iter().filter_map(|&i| a.map(0).get(i).copied()).collect(),
             pc: 0,
             action: 0,
@@ -855,6 +858,7 @@ impl<'a> Sim<'a> {
         (self.vy, self.gravity, self.land, self.air) = (0, 0, (0, 0), (0, 0));
         (self.damage, self.angle, self.armed) = (0, 0, false);
         self.enter(action)?;
+        self.pos[0][1] = -self.height;
         let mut c =
             Clip { frames: vec![], loop_start: None, sounds: vec![], shots: vec![], attacks: vec![], harm: vec![] };
         let mut ended = false;
@@ -875,7 +879,8 @@ impl<'a> Sim<'a> {
                 match self.script(now, &mut c)? {
                     Step::Wait => {}
                     Step::End => ended = true,
-                    Step::Loop(t) if now > t => {
+                    // (one that dives repeats until the floor)
+                    Step::Loop(t) if now > t && (self.height == 0. || self.pos[0][1] >= 0.) => {
                         c.loop_start = Some(t);
                         break;
                     }
@@ -884,7 +889,12 @@ impl<'a> Sim<'a> {
             }
             self.strike(now, &mut c.attacks);
             self.blend_pose()?;
+            let before = self.pos[0];
             self.root_motion();
+            // a bone kept in its place goes along where the script itself moves the fighter
+            if let Some((_, at)) = &mut self.anchor {
+                (0..3).for_each(|i| at[i] += self.pos[0][i] - before[i]);
+            }
             let mut f = self.pose_world();
             if let Some((id, at)) = self.anchor {
                 self.world = Some(f.clone());
