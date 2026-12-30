@@ -116,6 +116,8 @@ pub struct Clip {
     pub loop_start: Option<usize>,
     /// (tick, sound id in the fighter's _F bank)
     pub sounds: Vec<(usize, i32)>,
+    /// (tick, bone, which of the fighter's projectiles leaves it)
+    pub shots: Vec<(usize, i32, i32)>,
     pub attacks: Vec<Attack>,
     /// (tick, damage this fighter takes from the throw)
     pub harm: Vec<(usize, usize)>,
@@ -585,6 +587,7 @@ impl<'a> Sim<'a> {
                 0x57 => self.angle = s(0)?,
                 0x58 => self.damage = (s(0)? & 0xffff) as usize,
                 0x5c => clip.sounds.push((now, s(0)?)),
+                0x5e => clip.shots.push((now, s(0)?, s(1)?)),
                 0x5d if matches!((a.fighter, self.action), (0 | 1 | 7, 0xb6 | 0xb7)) => self.damage = 0x1e,
                 0x60 => clip.harm.push((now, (s(0)? & 0xffff) as usize)),
                 0x6a | 0x6b => {
@@ -814,7 +817,8 @@ impl<'a> Sim<'a> {
         (self.vy, self.gravity, self.land, self.air) = (0, 0, (0, 0), (0, 0));
         (self.damage, self.angle, self.armed) = (0, 0, false);
         self.enter(action)?;
-        let mut c = Clip { frames: vec![], loop_start: None, sounds: vec![], attacks: vec![], harm: vec![] };
+        let mut c =
+            Clip { frames: vec![], loop_start: None, sounds: vec![], shots: vec![], attacks: vec![], harm: vec![] };
         let mut ended = false;
         while c.frames.len() < max {
             let now = c.frames.len();
@@ -891,7 +895,7 @@ fn attacks_of_a_script() {
         [0x58, 7, 0x4e, 0xff00].as_slice(), // damage 7, sphere 0
         &[0x8001, 2, 8, 0, 0, 1],           // two ticks, then flags 0x10000: the same attack
         &[0x8001, 1, 0x4e, 0xfffc],         // a tick, then sphere 1, on the ground too
-        &[0x8001, 1, 0x4e, 0xffff, 0x60, 3, 0x80ff, 0],
+        &[0x8001, 1, 0x4e, 0xffff, 0x60, 3, 0x5e, 2, 5, 0, 0x80ff, 0],
     ];
     let start = words(&mut d, &script.concat());
     let actions = words(&mut d, &[u16::from_le_bytes([start[0], start[1]]), 0]);
@@ -925,4 +929,5 @@ fn attacks_of_a_script() {
     ];
     assert_eq!(clip.attacks, expected);
     assert_eq!(clip.harm, [(4, 3)]);
+    assert_eq!(clip.shots, [(4, 2, 5)]);
 }

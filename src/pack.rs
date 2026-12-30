@@ -6,7 +6,8 @@
 //! models/shadows/<id>.glb    the shape of its shadow, standing
 //! models/arenas/<id>.glb     an arena in its sky
 //! models/select/<id>.glb     a bust of the character select screen
-//! textures/                  PNG: the models' textures, the backdrops, and the disc's pictures (sheets)
+//! textures/                  PNG: the models' textures, the backdrops, the disc's pictures (sheets), and the sprites of
+//!                            what fighters launch (effects), 8 frames side by side
 //! sounds/<bank>/<id>.wav     the sound banks, each script played once
 //! music/<name>.flac          the CD audio (track), the endings' (ending)
 //! movies/opening.avi, .flac  the opening's pictures (Motion-JPEG) and sound
@@ -14,7 +15,8 @@
 //! ```
 //!
 //! The manifest's lists: `fighters` and `shadows` [{id, name, file, triangles, parts, costumes, textures, clips, failed}]
-//! (a fighter's `health`, and `commands`: the clip of each slot, docs/FORMATS.md),
+//! (a fighter's `health`, `commands`: the clip of each slot, `shots`: what its clips' `extras.shots`, [frame, bone, shot],
+//! launch, and `sprites`: [{file, add}] or null, how those look; docs/FORMATS.md),
 //! `arenas` and `select` [{id, name, file, texture, triangles, parts}] (an arena's `backdrop`), `images` [{file, name,
 //! group, size, palettes, source}], `sounds` [{bank, items [{file, id, seconds, tune}], ids}], `music` and `endings`
 //! [{file, name, seconds}], `movies` [{file, sound, name}], `disc` [{file, name, size}] (`name`: its path on the disc); a `file` is a path in the pack. A bank's `ids` gives the
@@ -33,7 +35,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const KIND: &str = "toshinden2";
 /// The pack's layout and content version: raised when a pack made before has to be made again.
-pub const FORMAT: i64 = 2;
+pub const FORMAT: i64 = 3;
 /// The manifest's lists.
 pub const LISTS: [&str; 10] =
     ["fighters", "shadows", "arenas", "select", "images", "sounds", "music", "endings", "movies", "disc"];

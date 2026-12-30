@@ -442,6 +442,9 @@ pub fn add_clip(g: &mut Glb, name: &str, tracks: &[(usize, Track)], clip: &Clip)
         };
         extras["attacks"] = clip.attacks.iter().map(attack).collect();
     }
+    if !clip.shots.is_empty() {
+        extras["shots"] = json!(clip.shots);
+    }
     if !clip.harm.is_empty() {
         extras["harm"] = json!(clip.harm);
     }

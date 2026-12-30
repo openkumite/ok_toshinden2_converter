@@ -5,7 +5,11 @@ use crate::bytes::{array, i16, word};
 use crate::disc::{Files, exe_offset};
 use crate::gltf::{self, Atlas, Glb, Skins};
 use crate::math::{Place, SCALE, add, apply, euler, local, mul, position, quaternion};
-use crate::{pack::Writer, tmd, vram::Vram};
+use crate::{
+    pack::Writer,
+    tmd,
+    vram::{self, Vram},
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -101,6 +105,57 @@ pub fn label(map: usize, slot: usize) -> &'static str {
     }
 }
 
+/// What the clips launch: the fighter's records up to the last one a clip names, and the sprites they show.
+fn shots(files: &Files, w: &mut Writer, idx: usize, count: usize, vram: &Vram) -> Result<(Vec<Value>, Vec<Value>)> {
+    let exe = files.exe()?;
+    let table = |at: usize| Ok::<_, anyhow::Error>(exe_offset(word(exe, exe_offset(at) + idx * 4)?));
+    let (records, looks) = (table(0x801b_3770)?, table(0x8019_e304)?);
+    let mut sprites = vec![Value::Null; 32];
+    let mut vram = vram.clone();
+    vram.load_all(files.get("TIM/EFFECT0.TIM")?)?;
+    let mut shots = vec![];
+    for k in 0..count {
+        let r = records + k * 36;
+        let (n, long) =
+            (|i: usize| i16(exe, r + i * 2), |i: usize| Ok::<_, anyhow::Error>(word(exe, r + i * 4)? as i32));
+        let place = |v: i32| f64::from(v) * SCALE;
+        let look = n(0)? as u16;
+        let sprite = usize::from(look & 31);
+        if sprites[sprite].is_null() {
+            sprites[sprite] = sprite_strip(exe, looks + sprite * 36, &vram)
+                .and_then(|(png, add)| {
+                    let file = format!("textures/effects/{}_{sprite:02}.png", FIGHTERS[idx].0.to_lowercase());
+                    Ok(json!({"file": w.save(file, &png)?, "add": add}))
+                })
+                .with_context(|| format!("sprite {sprite}"))?;
+        }
+        shots.push(json!({
+            "sprite": sprite, "flags": look & !31, "ticks": n(1)?, "speed": place(n(2)?.into()),
+            "rise": -place(n(3)?.into()), "turn": n(4)?, "size": place(n(5)?.into()), "guard": n(6)?,
+            "damage": n(7)?, "effect": n(8)?, "at": [place(long(5)?), -place(long(6)?), -place(long(7)?)],
+            "radius": place(long(8)?),
+        }));
+    }
+    Ok((shots, sprites))
+}
+
+/// The eight frames of a sprite side by side, and whether it adds its light.
+fn sprite_strip(exe: &[u8], o: usize, vram: &Vram) -> Result<(Vec<u8>, bool)> {
+    let n = |i: usize| crate::bytes::u16(exe, o + i);
+    let clut = n(4)? >> 4 & 63 | n(6)? << 6;
+    let page = n(8)? >> 6 & 15 | (n(10)? >> 8 & 1) << 4;
+    let (wide, high) = (usize::from(n(16)?) + 1, usize::from(n(18)?) + 1);
+    ensure!(wide <= 256 && high <= 256, "a sprite of {wide}x{high}");
+    let mut px = Vec::with_capacity(wide * high * 32);
+    for y in 0..high {
+        for x in 0..wide * 8 {
+            let at = o + 20 + x / wide * 2;
+            px.extend(vram::rgba(vram.texel(page, clut, byte(exe, at)? + x % wide, byte(exe, at + 1)? + y)));
+        }
+    }
+    Ok((vram::png(wide * 8, high, &px)?, byte(exe, o)? != 0))
+}
+
 /// Converts fighter `idx`, or its shadow (_K0/_K1: the plain black twin the game projects onto the floor).
 pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Result<Value> {
     let &(dir, name) = FIGHTERS.get(idx).context("no such fighter")?;
@@ -123,7 +178,7 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
         sets.push(v);
     }
     if shadow {
-        sets.push(base);
+        sets.push(base.clone());
     }
 
     let mut g = Glb::default();
@@ -212,6 +267,7 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
     let damages = exe_offset(word(exe, exe_offset(0x801b_3b2c) + idx * 4)?);
     let mut clip_of: BTreeMap<usize, usize> = BTreeMap::new();
     let mut failed = vec![];
+    let mut launched = 0;
     let mut clips = vec![];
     for (&a, label) in &names {
         if shadow && a != stand {
@@ -227,6 +283,7 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
         for attack in &mut clip.attacks {
             attack.damage = byte(exe, damages.wrapping_add(attack.damage))?;
         }
+        launched = clip.shots.iter().fold(launched, |n, s| n.max(s.2.max(-1) + 1));
         for (_, harm) in &mut clip.harm {
             *harm = byte(exe, exe_offset(0x801b_3b18) + *harm)?;
         }
@@ -284,6 +341,8 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
         "parts": objs.len() + more.len(), "costumes": sets.len(), "textures": textures, "clips": clips, "failed": failed});
     if !shadow {
         info["health"] = word(exe, exe_offset(0x8019_a0b8) + idx * 4)?.into();
+        let (shots, sprites) = shots(files, w, idx, launched as usize, &base)?;
+        (info["shots"], info["sprites"]) = (shots.into(), sprites.into());
         info["commands"] = an.map(2).iter().map(|a| json!(clip_of.get(a))).collect();
     }
     Ok(info)

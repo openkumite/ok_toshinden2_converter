@@ -70,6 +70,7 @@ same unless the pose is reached, 0x80ff the end. Else bits 0-9 are the operation
 | 0x4e to 0x50, 0x5f | name the spheres that hit from now on: 2, 6, 10 or 14 bytes, 0xfe or 0xff the end. From 0x80 on it is sphere 0xfd - byte, and also hits an opponent who is down |
 | 0x57, 0x58 | the angle and the damage of the hits: a place in the fighter's table |
 | 0x5c | play a sound of the `_F` bank |
+| 0x5e | launch, from a bone, a projectile of the fighter's table (below) |
 | 0x60 | take damage from a throw: a place in the table at 0x801b3b18 |
 | 0x6a, 0x6b | show or hide an object |
 
@@ -95,6 +96,26 @@ The fourth word of flags (operations 0x08, 0x0d, 0x12, 0x17 and 0x1f) says what 
 | 0x2000000, 0x4000000 | never, always staggers |
 | 0x8000000, 0x10000000 | always, never the reaction of a hit above 512 |
 | 0x80000000 | does not push |
+
+## Projectiles
+
+The table at 0x801b3770 has an address a fighter, of records of 36 bytes. Flames and sparks are such too: one is launched each
+tick and stays where it is for two.
+
+| Offset | Content |
+|---|---|
+| 0x00 | u16: bits 0-4 the sprite; 0x8000 hits nobody; 0x2000, 0x4000 not decoded |
+| 0x02 | i16 ticks it lasts |
+| 0x04, 0x06, 0x08 | i16 speed ahead, speed down, turn |
+| 0x0a | i16 its size, a sprite's width |
+| 0x0c | i16 who guards against it: 1 standing, 2 crouching, 3 both |
+| 0x0e, 0x10 | i16 damage; what it does to who is hit (1 falls; the others are not decoded) |
+| 0x14, 0x18, 0x1c | i32 where it starts, from the bone: to the side, down, back |
+| 0x20 | i32 the radius of what hits |
+
+Their sprites: the table at 0x8019e304 has an address a fighter, of records of 36 bytes: u8 1 to add its light; at 4 four u16, the
+palette's and the texture page's place in video memory; at 16 two u16, the width and height less one; then u8 pairs, the
+corner of each of 8 frames.
 
 ## Commands
 
