@@ -54,12 +54,13 @@ pub fn convert(ctx: &Ctx, disc: &Disc) -> Result<Value> {
     ctx.out.remove_all("")?;
 
     // the longest jobs first; the manifest keeps their order within each list
+    let throws = &fighter::throws(files)?;
     let mut jobs: Vec<Job> = vec![Box::new(move |w| movie(files, w))];
     for shadow in [false, true] {
         for (i, (dir, _)) in fighter::FIGHTERS.iter().enumerate() {
             let list = if shadow { "shadows" } else { "fighters" };
             jobs.push(Box::new(move |w| {
-                let f = fighter::convert(files, w, i, shadow).with_context(|| format!("{list}: {dir}"))?;
+                let f = fighter::convert(files, w, i, throws, shadow).with_context(|| format!("{list}: {dir}"))?;
                 w.add(list, f);
                 Ok(())
             }));

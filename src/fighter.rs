@@ -1,6 +1,6 @@
 //! A fighter: body, hair and cloth on its skeleton, every move as a clip, four costumes; and its shadow's shape.
 #![allow(clippy::indexing_slicing)] // bones and parts, checked where the rig is read; `Value` objects
-use crate::anim::{An1, Sim, Sphere};
+use crate::anim::{An1, Frame, Sim, Sphere};
 use crate::bytes::{array, i16, word};
 use crate::disc::{Files, exe_offset};
 use crate::gltf::{self, Atlas, Glb, Skins};
@@ -156,8 +156,23 @@ fn sprite_strip(exe: &[u8], o: usize, vram: &Vram) -> Result<(Vec<u8>, bool)> {
     Ok((vram::png(wide * 8, high, &px)?, byte(exe, o)? != 0))
 }
 
+/// The throw of each fighter, for those thrown.
+pub fn throws(files: &Files) -> Result<Vec<Vec<Frame>>> {
+    let throw = |(idx, &(dir, _)): (usize, &(&str, &str))| {
+        let parts = tmd::parse(files.get(&format!("{dir}/{dir}_P0.TMD"))?)?.len();
+        let an = An1::new(files.get(&format!("{dir}/{dir}.AN1"))?, idx, parts)?;
+        let mut sim = Sim::new(&an)?;
+        sim.play(*an.map(0).first().context("no moves")?, 400)?;
+        Ok(match an.map(2).get(38) {
+            Some(&a) => sim.play(a, 400)?.frames,
+            None => vec![],
+        })
+    };
+    FIGHTERS.iter().enumerate().map(throw).collect()
+}
+
 /// Converts fighter `idx`, or its shadow (_K0/_K1: the plain black twin the game projects onto the floor).
-pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Result<Value> {
+pub fn convert(files: &Files, w: &mut Writer, idx: usize, throws: &[Vec<Frame>], shadow: bool) -> Result<Value> {
     let &(dir, name) = FIGHTERS.get(idx).context("no such fighter")?;
     let f = |s: &str| format!("{dir}/{dir}{s}");
     let (body, extra) = if shadow { ("_K0.TMD", "_K1.TMD") } else { ("_P0.TMD", "_H0.TMD") };
@@ -273,7 +288,8 @@ pub fn convert(files: &Files, w: &mut Writer, idx: usize, shadow: bool) -> Resul
         if shadow && a != stand {
             continue;
         }
-        let mut clip = match ready.clone().play(a, 400) {
+        let thrower = an.map(3).iter().position(|&t| t == a).and_then(|n| throws.get(n)).map_or(&[][..], Vec::as_slice);
+        let mut clip = match ready.clone().play_thrown(a, 400, thrower) {
             Ok(c) => c,
             Err(e) => {
                 failed.push(json!({"id": a, "label": label, "error": format!("{e:#}")}));

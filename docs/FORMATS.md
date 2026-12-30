@@ -37,9 +37,12 @@ and a primitive names its page and palette. Every bust names the first texture's
 | 0x26 | u8 the number of body spheres |
 | 0x28 | the spheres |
 
-**Rig**, 12 bytes: u32 offsets of the bones' parents (i16: -1 the scene, -2 the root, less: the opponent), of the objects'
+**Rig**, 12 bytes: u32 offsets of the bones' parents (i16: -1 the scene, -2 the root, -3 - n the opponent's bone n), of the objects'
 bones (i16, negative: none) and of the objects' positions on them (packed). A move may change rigs, to put a sword in the
 other hand.
+
+A thrown fighter's root hangs on a bone of the thrower's until the script changes rigs. Their clips are played against the
+thrower's own (command 38), so both are in the thrower's space: they stand at the thrower's root with the thrower's heading.
 
 **Spheres**, 4 bytes: u8 kind, i8 place (above 0 a bone; -1 the first object, -2 the second), i16 radius. Four lists: the
 body's (kind 1), which keep the fighters apart; 4 bytes with the counts of the next two (u8 at 0 and 2); the upper (2) and the

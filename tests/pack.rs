@@ -207,7 +207,7 @@ fn damaged_models(first: usize) {
             if name.ends_with("_F.TMD") {
                 let _ = arena::convert(&files, &mut w, i);
             } else {
-                let _ = fighter::convert(&files, &mut w, i, false);
+                let _ = fighter::convert(&files, &mut w, i, &[], false);
             }
             files.replace(&name, good);
         }
@@ -256,5 +256,26 @@ fn damaged_sounds() {
                 let _ = audio::render(&seq, &samples, entry, 2);
             }
         }
+    }
+}
+
+#[test]
+fn the_thrown_stay_with_their_thrower() {
+    let Some(disc) = real() else { return };
+    let files = Files::open(&disc).unwrap();
+    let throws = fighter::throws(&files).unwrap();
+    let parts = tmd::parse(files.get("EIJI/EIJI_P0.TMD").unwrap()).unwrap().len();
+    let an = An1::new(files.get("EIJI/EIJI.AN1").unwrap(), 0, parts).unwrap();
+    // Uranus and Master throw nobody
+    for (n, throw) in throws.iter().enumerate().take(11) {
+        let mut sim = Sim::new(&an).unwrap();
+        sim.play(0, 400).unwrap();
+        let thrown = sim.play_thrown(an.map(3)[n], 400, throw).unwrap();
+        let head = |f: &ok_toshinden2_converter::anim::Frame| f.bone[1].1;
+        let gap = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]);
+        let start = gap(head(&throw[0]), head(&thrown.frames[0]));
+        assert!((120. ..400.).contains(&start), "{n}: {start} apart");
+        let floor = head(thrown.frames.last().unwrap())[1];
+        assert!((-60. ..0.).contains(&floor), "{n}: ends {floor} off the floor");
     }
 }

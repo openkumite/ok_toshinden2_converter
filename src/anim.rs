@@ -160,6 +160,9 @@ pub struct Sim<'a> {
     flag: Vec<u8>,
     hidden: Vec<bool>,
     world: Option<Frame>,
+    /// the thrower's motion while this fighter is thrown, and the tick
+    thrower: &'a [Frame],
+    now: usize,
     /// stand, tired stand, crouch
     neutral: Vec<usize>,
     // script
@@ -222,6 +225,8 @@ impl<'a> Sim<'a> {
             flag: vec![0; n + 256],
             hidden: vec![false; a.objects + 256],
             world: None,
+            thrower: &[],
+            now: 0,
             neutral: [0, 1, 7].iter().filter_map(|&i| a.map(0).get(i).copied()).collect(),
             pc: 0,
             action: 0,
@@ -298,6 +303,16 @@ impl<'a> Sim<'a> {
     fn set_rig(&mut self, id: i32, keep: bool) -> Result<()> {
         let old = self.rig_id;
         let new = self.a.rig(id as usize)?;
+        // let go: the root goes on from where the hold left it
+        if self.held().is_some()
+            && new.parent[0] >= -2
+            && let Some(w) = &mut self.world
+        {
+            let (r, t) = w.bone[0];
+            (self.heading, self.pos[0]) = (to_euler(&r)[1], t);
+            self.rot[0] = [0, wrap(self.heading), 0];
+            w.bone[0].0 = euler(self.rot[0]);
+        }
         self.rig_id = id;
         for (i, f) in self.flag.iter_mut().enumerate().take(self.a.bones) {
             *f = if i == 0 { 0 } else { *f & 0xdf | 0x90 };
@@ -720,7 +735,12 @@ impl<'a> Sim<'a> {
             }
             let (r, t) = (euler(s.rot[i]), s.pos[i]);
             let p = s.rig.parent[i];
-            // -1 is the scene, -2 the fighter's root, lower values the opponent (absent here)
+            // -1 is the scene, -2 the fighter's root, -3 - n the opponent's bone n, which only a throw knows
+            if let Some((hr, ht)) = s.held().filter(|_| i == 0) {
+                let w = (mul(&hr, &r), add(ht, apply(&hr, t)));
+                out[i] = Some(w);
+                return w;
+            }
             let p = if i == 0 || p == -1 { None } else { Some(p.max(0) as usize) };
             let w = match p {
                 Some(p) if p != i && depth < 64 => {
@@ -810,6 +830,18 @@ impl<'a> Sim<'a> {
         hit
     }
 
+    /// Plays an action while another fighter, whose motion is given, throws this one.
+    pub fn play_thrown(&mut self, action: usize, max: usize, thrower: &'a [Frame]) -> Result<Clip> {
+        self.thrower = thrower;
+        self.play(action, max)
+    }
+
+    /// The thrower's bone the root hangs on.
+    fn held(&self) -> Option<Place> {
+        let on = usize::try_from(-3 - self.rig.parent[0]).ok()?;
+        self.thrower.get(self.now).or(self.thrower.last())?.bone.get(on).copied()
+    }
+
     /// Plays one action to its end, its loop point, or `max` ticks.
     pub fn play(&mut self, action: usize, max: usize) -> Result<Clip> {
         self.seen.clear();
@@ -822,6 +854,7 @@ impl<'a> Sim<'a> {
         let mut ended = false;
         while c.frames.len() < max {
             let now = c.frames.len();
+            self.now = now;
             if now > 0
                 && let Some(n) = self.follow_up()
                 && n != self.action

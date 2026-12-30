@@ -45,7 +45,7 @@ from) and `sounds` (`[frame, id]`, ids of the bank `<id>_f`). An attack's also h
 before `to`, the `spheres` hit, once between them, for `damage`; with `ground` also an opponent who is down; with `same` it goes on
 from the attack before, whose spheres do not hit again. The spheres are in the scene's `extras.spheres`, as `[node, radius]`:
 `attack`, the `upper` and `lower` body that they hit, and `body`, which keeps fighters apart. A thrown fighter's clip has
-`harm` (`[frame, damage]`). A fighter's `health` and `commands` (the clip of each command) are in the manifest. `flags`,
+`harm` (`[frame, damage]`) and moves as seen from its thrower's root: play both from one place. A fighter's `health` and `commands` (the clip of each command) are in the manifest. `flags`,
 `angle` and the commands are explained in [docs/FORMATS.md](docs/FORMATS.md). A material's `extras.psxBlend` is the
 console's blending, as glTF only has one kind.
 
@@ -69,11 +69,10 @@ It writes through `ok_converter_common::io::Vfs`, starts no thread when `Ctx::jo
 
 ## Not done yet
 
-- Projectiles, the times a fighter cannot be hit, cancels, the inputs of specials, AI, cameras and rules: not in the pack.
+- The times a fighter cannot be hit, cancels, the inputs of specials, AI, cameras and rules: not in the pack.
 - Clips are played without an opponent: what a move only does near one, or after a hit, is not in them.
 - Moves have no names in the files read so far: clips are numbered, and labelled by what the game uses their slot for.
 - Hair and cloth hang at their resting angle; in the game they swing.
-- Throws are the one fighter's half: parts held by the opponent stay where they were.
 - Arenas do not move, and the effects of special moves are only pictures.
 - Sounds have no console reverb. Tunes that repeat are cut after 150 seconds.
 - Vertex colours in arenas go above 1, as the console brightens textures; strict glTF validators report it, and clamping
