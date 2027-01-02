@@ -118,6 +118,8 @@ pub struct Clip {
     pub sounds: Vec<(usize, i32)>,
     /// (tick, bone, which of the fighter's projectiles leaves it)
     pub shots: Vec<(usize, i32, i32)>,
+    /// for each of those, the sound (of the _F bank) when it hits; 0 for none
+    pub shot_sounds: Vec<i32>,
     pub attacks: Vec<Attack>,
     /// (tick, damage this fighter takes from the throw)
     pub harm: Vec<(usize, usize)>,
@@ -140,6 +142,8 @@ pub struct Attack {
     /// where the push comes from, relative to the fighter's heading
     pub angle: i32,
     pub flags: u32,
+    /// the sound (of the _F bank) when it hits; 0 for none
+    pub sound: i32,
 }
 
 #[derive(Clone, Default)]
@@ -190,6 +194,8 @@ pub struct Sim<'a> {
     armed: bool,
     damage: usize,
     angle: i32,
+    /// what is heard when a blow hits, and when a projectile does
+    sound: [i32; 2],
     // blending
     pose: usize,
     last_pose: usize,
@@ -252,6 +258,7 @@ impl<'a> Sim<'a> {
             armed: false,
             damage: 0,
             angle: 0,
+            sound: [0; 2],
             pose: 0,
             last_pose: 0,
             same_pose: false,
@@ -290,6 +297,7 @@ impl<'a> Sim<'a> {
     fn enter(&mut self, action: usize) -> Result<()> {
         self.pc = self.a.action(action)?;
         self.action = action;
+        self.sound = [0; 2];
         self.tick = 0;
         self.until = 0;
         self.count = 0;
@@ -608,8 +616,16 @@ impl<'a> Sim<'a> {
                 0x57 => self.angle = s(0)?,
                 0x58 => self.damage = (s(0)? & 0xffff) as usize,
                 0x5c => clip.sounds.push((now, s(0)?)),
-                0x5e => clip.shots.push((now, s(0)?, s(1)?)),
-                0x5d if matches!((a.fighter, self.action), (0 | 1 | 7, 0xb6 | 0xb7)) => self.damage = 0x1e,
+                0x5e => {
+                    clip.shots.push((now, s(0)?, s(1)?));
+                    clip.shot_sounds.push(self.sound[1]);
+                }
+                0x5d => {
+                    self.sound[usize::from(var != 0)] = s(0)? & 0xff;
+                    if matches!((a.fighter, self.action), (0 | 1 | 7, 0xb6 | 0xb7)) {
+                        self.damage = 0x1e;
+                    }
+                }
                 0x60 => clip.harm.push((now, (s(0)? & 0xffff) as usize)),
                 0x6a | 0x6b => {
                     let o = (s(0)? - 1).max(0) as usize;
@@ -633,14 +649,18 @@ impl<'a> Sim<'a> {
         if armed && self.hits {
             self.f20 |= 0xc;
         }
-        let (damage, angle, flags) = (self.damage, self.angle, self.f28);
+        let (damage, angle, flags, sound) = (self.damage, self.angle, self.f28, self.sound[0]);
         let before = attacks.last_mut().filter(|a| !armed && a.to == now);
         let same = before.is_some();
         match before {
-            Some(a) if (a.damage, a.angle, a.flags) == (damage, angle, flags) => a.to += 1,
+            Some(a) if (a.damage, a.angle, a.flags) == (damage, angle, flags) => {
+                a.to += 1;
+                // (some scripts name it after the blow is out)
+                a.sound = if a.sound == 0 { sound } else { a.sound };
+            }
             _ => {
                 let (spheres, ground) = (self.spheres.clone(), self.ground);
-                attacks.push(Attack { from: now, to: now + 1, spheres, ground, same, damage, angle, flags });
+                attacks.push(Attack { from: now, to: now + 1, spheres, ground, same, damage, angle, flags, sound });
             }
         }
     }
@@ -859,8 +879,15 @@ impl<'a> Sim<'a> {
         (self.damage, self.angle, self.armed) = (0, 0, false);
         self.enter(action)?;
         self.pos[0][1] = -self.height;
-        let mut c =
-            Clip { frames: vec![], loop_start: None, sounds: vec![], shots: vec![], attacks: vec![], harm: vec![] };
+        let mut c = Clip {
+            frames: vec![],
+            loop_start: None,
+            sounds: vec![],
+            shots: vec![],
+            shot_sounds: vec![],
+            attacks: vec![],
+            harm: vec![],
+        };
         let mut ended = false;
         while c.frames.len() < max {
             let now = c.frames.len();
@@ -941,9 +968,9 @@ fn attacks_of_a_script() {
         at.to_le_bytes()
     };
     let script = [
-        [0x58, 7, 0x4e, 0xff00].as_slice(), // damage 7, sphere 0
-        &[0x8001, 2, 8, 0, 0, 1],           // two ticks, then flags 0x10000: the same attack
-        &[0x8001, 1, 0x4e, 0xfffc],         // a tick, then sphere 1, on the ground too
+        [0x58, 7, 0x5d, 13, 0x45d, 11, 0x4e, 0xff00].as_slice(), // damage 7, sounds 13 and 11, sphere 0
+        &[0x8001, 2, 8, 0, 0, 1],                                // two ticks, then flags 0x10000: the same attack
+        &[0x8001, 1, 0x4e, 0xfffc],                              // a tick, then sphere 1, on the ground too
         &[0x8001, 1, 0x4e, 0xffff, 0x60, 3, 0x5e, 2, 5, 0, 0x80ff, 0],
     ];
     let start = words(&mut d, &script.concat());
@@ -970,6 +997,7 @@ fn attacks_of_a_script() {
         damage: 7,
         angle: 0,
         flags,
+        sound: 13,
     };
     let expected = [
         attack(0, 2, 0, false, false, 0),
@@ -978,5 +1006,5 @@ fn attacks_of_a_script() {
     ];
     assert_eq!(clip.attacks, expected);
     assert_eq!(clip.harm, [(4, 3)]);
-    assert_eq!(clip.shots, [(4, 2, 5)]);
+    assert_eq!((clip.shots, clip.shot_sounds), (vec![(4, 2, 5)], vec![11]));
 }

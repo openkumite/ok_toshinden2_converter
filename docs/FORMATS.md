@@ -73,6 +73,7 @@ same unless the pose is reached, 0x80ff the end. Else bits 0-9 are the operation
 | 0x4e to 0x50, 0x5f | name the spheres that hit from now on: 2, 6, 10 or 14 bytes, 0xfe or 0xff the end. From 0x80 on it is sphere 0xfd - byte, and also hits an opponent who is down |
 | 0x57, 0x58 | the angle and the damage of the hits: a place in the fighter's table |
 | 0x5c | play a sound of the `_F` bank |
+| 0x5d | the sound of that bank when a blow hits; with a mode other than 0, when a projectile does |
 | 0x5e | launch, from a bone, a projectile of the fighter's table (below) |
 | 0x60 | take damage from a throw: a place in the table at 0x801b3b18 |
 | 0x6a, 0x6b | show or hide an object |
