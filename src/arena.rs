@@ -73,7 +73,11 @@ fn model(
     let texture = w.save(format!("textures/{name}.png"), &atlas.png(v)?)?;
     let file = w.save(format!("models/{name}.glb"), &g.finish()?)?;
     let triangles: usize = objs.iter().flatten().map(|p| p.v.len() - 2).sum();
-    Ok(json!({"file": file, "texture": texture, "triangles": triangles, "parts": objs.len()}))
+    let mut info = json!({"file": file, "texture": texture, "triangles": triangles, "parts": objs.len()});
+    if let (Some(info), Some(_)) = (info.as_object_mut(), sky) {
+        info.insert("tiles".into(), json!(atlas.tiles()));
+    }
+    Ok(info)
 }
 
 fn named(id: &str, name: &str, info: Value) -> Value {

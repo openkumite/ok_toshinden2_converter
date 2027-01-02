@@ -17,10 +17,11 @@
 //! The manifest's lists: `fighters` and `shadows` [{id, name, file, triangles, parts, costumes, textures, clips, failed}]
 //! (a fighter's `health`, `commands`: the clip of each slot, `shots`: what its clips' `extras.shots`, [frame, bone, shot],
 //! launch, and `sprites`: [{file, add}] or null, how those look; docs/FORMATS.md),
-//! `arenas` and `select` [{id, name, file, texture, triangles, parts}] (an arena's `backdrop`), `images` [{file, name,
-//! group, size, palettes, source}], `sounds` [{bank, items [{file, id, seconds, tune}], ids}], `music` and `endings`
-//! [{file, name, seconds}], `movies` [{file, sound, name}], `disc` [{file, name, size}] (`name`: its path on the disc); a `file` is a path in the pack. A bank's `ids` gives the
-//! item that plays a sound id, and a clip's `extras.sounds` in a fighter's glb names ids of the bank `<id>_f`. The
+//! `arenas` and `select` [{id, name, file, texture, triangles, parts}] (an arena's `backdrop`, and `tiles`: where its
+//! texture's areas come from, as `Atlas::tiles` lists them), `images` [{file, name, group, size, palettes, source}],
+//! `sounds` [{bank, items [{file, id, seconds, tune}], ids}], `music` and `endings` [{file, name, seconds}], `movies`
+//! [{file, sound, name}], `disc` [{file, name, size}] (`name`: its path on the disc); a `file` is a path in the pack. A
+//! bank's `ids` gives the item that plays a sound id, and a clip's `extras.sounds` in a fighter's glb names ids of the bank `<id>_f`. The
 //! fingerprint (FNV-1a 64 of every file's path and bytes, in the order of the conversion) names the conversion.
 
 use crate::disc::{self, Files, PRODUCT};

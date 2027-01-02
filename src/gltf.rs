@@ -206,6 +206,16 @@ impl Atlas {
         bail!("the model uses more texture than fits one image")
     }
 
+    /// Where each area comes from and is in the image, for who changes the video memory as the game does:
+    /// texture page, CLUT, semi-transparent, the area in the page's texels (x, y, w, h), its place in the image (x, y).
+    pub fn tiles(&self) -> Vec<[usize; 9]> {
+        let all = self.rects.iter().flat_map(|(k, l)| l.iter().map(move |c| (k, c)));
+        all.map(|(&(tpage, clut, semi), (r, (x, y)))| {
+            [tpage.into(), clut.into(), semi.into(), r.x, r.y, r.w, r.h, *x, *y]
+        })
+        .collect()
+    }
+
     pub fn png(&self, vram: &Vram) -> Result<Vec<u8>> {
         let (w, h) = self.size;
         let mut px = vec![0u8; w * h * 4];
