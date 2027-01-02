@@ -454,12 +454,13 @@ pub fn add_clip(g: &mut Glb, name: &str, tracks: &[(usize, Track)], clip: &Clip)
     if !clip.attacks.is_empty() {
         let attack = |a: &Attack| {
             json!({"from": a.from, "to": a.to, "spheres": a.spheres, "ground": a.ground, "same": a.same,
-                "damage": a.damage, "angle": a.angle, "flags": a.flags})
+                "damage": a.damage, "angle": a.angle, "flags": a.flags, "sound": a.sound})
         };
         extras["attacks"] = clip.attacks.iter().map(attack).collect();
     }
     if !clip.shots.is_empty() {
         extras["shots"] = json!(clip.shots);
+        extras["shotSounds"] = json!(clip.shot_sounds);
     }
     if !clip.harm.is_empty() {
         extras["harm"] = json!(clip.harm);
