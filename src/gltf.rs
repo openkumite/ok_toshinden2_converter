@@ -253,10 +253,12 @@ impl Atlas {
 }
 
 /// Everything that decides which material a face uses.
-type Look = (bool, u8, bool);
+type Look = (bool, u8, bool, bool);
 
 fn look(p: &Prim) -> Look {
-    (p.n.is_empty(), if p.semi { 1 + (p.tpage >> 5 & 3) as u8 } else { 0 }, p.double)
+    // normals without a length: no light reaches the face, only what surrounds it
+    let dim = !p.n.is_empty() && p.n.iter().flatten().all(|n| *n == 0);
+    (p.n.is_empty(), if p.semi { 1 + (p.tpage >> 5 & 3) as u8 } else { 0 }, p.double, dim)
 }
 
 /// Turns one model's materials into glTF ones, once per texture set (costume).
@@ -289,6 +291,10 @@ impl Skins {
                     m["alphaMode"] = "MASK".into();
                 } else {
                     m["alphaMode"] = "BLEND".into();
+                }
+                if l.3 {
+                    // (glTF has no normals without a length)
+                    m["extras"]["psxAmbient"] = true.into();
                 }
                 if l.0 {
                     m["extensions"] = json!({"KHR_materials_unlit": {}});
