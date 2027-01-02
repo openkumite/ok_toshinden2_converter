@@ -48,7 +48,8 @@ from the attack before, whose spheres do not hit again. The spheres are in the s
 `harm` (`[frame, damage]`) and moves as seen from its thrower's root: play both from one place. A fighter's `health` and `commands` (the clip of each command) are in the manifest. A move that goes on
 in another way once it hits has a second clip, whose entry `follows` `[clip, frame]`: that clip, from that frame on. `flags`,
 `angle` and the commands are explained in [docs/FORMATS.md](docs/FORMATS.md). A material's `extras.psxBlend` is the
-console's blending, as glTF only has one kind.
+console's blending, as glTF only has one kind. `extras.psxAmbient` marks the faces that no light reaches, only
+its surroundings: their normals have no length on the disc.
 
 The pack is the same bytes with any number of threads. Float maths beyond the basic operations goes through a pinned
 `libm`, so that it is the same on every platform too.
